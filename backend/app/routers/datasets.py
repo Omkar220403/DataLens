@@ -1,0 +1,47 @@
+from fastapi import APIRouter, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
+
+from pydantic import TypeAdapter, ValidationError
+
+from app.services.charts import ChartData, ChartRequest, chart_data
+from app.services.imputation import Rule
+from app.services.csv_validation import MAX_BYTES, validate_csv
+
+from app.services.profiling import DatasetProfile
+
+router = APIRouter(tags=["Datasets"])
+
+
+async def read_csv(file: UploadFile) -> bytes:
+    if not (file.filename or "").lower().endswith(".csv"):
+        raise HTTPException(415, "Choose a .csv file.")
+    if file.size is not None and file.size > MAX_BYTES:
+        raise HTTPException(413, "Choose a file up to 10 MiB.")
+    content = await file.read(MAX_BYTES + 1)
+    if len(content) > MAX_BYTES:
+        raise HTTPException(413, "Choose a file up to 10 MiB.")
+    return content
+
+
+@router.post("/datasets/upload", response_model_exclude_unset=True)
+async def upload_csv(file: UploadFile, rules: str = Form("{}")) -> DatasetProfile:
+    content = await read_csv(file)
+    try:
+        plan = TypeAdapter(dict[str, Rule]).validate_json(rules)
+        return await run_in_threadpool(validate_csv, content, plan)
+    except ValidationError as exc:
+        raise HTTPException(422, "Check the fill methods and custom values (up to 1,024 characters).") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/datasets/chart")
+async def chart(file: UploadFile, spec: str = Form()) -> ChartData:
+    content = await read_csv(file)
+    try:
+        options = ChartRequest.model_validate_json(spec)
+        return await run_in_threadpool(chart_data, content, options)
+    except ValidationError as exc:
+        raise HTTPException(422, "Check your chart settings.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
