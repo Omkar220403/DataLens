@@ -8,6 +8,7 @@ type Rule = { method: string; value: string; role: Role };
 
 type Props = {
   roles: Map<string, Role>;
+  deduplicate?: string[];
   file: File;
   original: Dataset;
   applied: boolean;
@@ -16,7 +17,7 @@ type Props = {
 
 const control = "min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-teal-700";
 
-export function MissingValues({ roles, file, original, applied, onChange }: Props) {
+export function MissingValues({ deduplicate, roles, file, original, applied, onChange }: Props) {
   const [rules, setRules] = useState<Map<string, Rule>>(new Map());
   const [reviewed, setCandidate] = useState<{ data: Dataset; plan: string } | null>(null);
   const activeRules = [...rules].filter(([name, rule]) => roles.get(name) === rule.role);
@@ -41,6 +42,7 @@ export function MissingValues({ roles, file, original, applied, onChange }: Prop
     setError("");
     const body = new FormData();
     body.append("file", file);
+    if (deduplicate) body.append("deduplicate", JSON.stringify({ columns: deduplicate }));
     body.append("rules", plan);
     try {
       const response = await fetch(

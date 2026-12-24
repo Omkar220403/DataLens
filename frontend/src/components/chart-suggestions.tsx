@@ -7,9 +7,9 @@ type Period = keyof typeof periods;
 
 const control = "mt-1 block w-full min-w-0 rounded-md border border-slate-300 bg-white p-2 text-sm font-normal focus-visible:outline-teal-700";
 
-type Props = { file: File; profile: ColumnProfile[]; roles: Map<string, Role> };
+type Props = { deduplicate?: string[]; file: File; profile: ColumnProfile[]; roles: Map<string, Role> };
 
-export function ChartSuggestions({ file, profile, roles }: Props) {
+export function ChartSuggestions({ deduplicate, file, profile, roles }: Props) {
   const [goal, setGoal] = useState("");
   const [measure, setMeasure] = useState("");
   const [group, setGroup] = useState("");
@@ -49,6 +49,7 @@ export function ChartSuggestions({ file, profile, roles }: Props) {
     .filter((column) => selected.includes(column.name) && column.filled_with != null)
     .map((column) => [column.name, column.filled_with]));
   const spec = JSON.stringify({
+    deduplicate: deduplicate ? { columns: deduplicate } : undefined,
     interval: active === "trend" ? period : undefined,
     goal: active, x: active === "distribution" ? "" : horizontal,
     y: active === "frequency" ? "" : y, total: aggregate && total, fills,

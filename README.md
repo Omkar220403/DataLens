@@ -134,6 +134,14 @@ Choose an exploration goal and columns in Interactive charts. Hover over marks f
 
 Each chart selection resends the CSV and applied fill values to POST /api/v1/datasets/chart. Use multipart fields file and spec, with spec containing JSON such as `{"goal":"trend","x":"Date","y":"Weekly_Sales","total":true}`. The API processes the entire file and skips rows missing a selected value. Above 30 groups it displays the highest 10. Scatter plots sample up to 2,000 pairs and trends support up to 2,000 periods after grouping. Set the optional trend field `interval` to `day`, `week`, `month`, `quarter` or `year`.
 
+## Duplicate review
+
+Use Check for duplicates before applying missing-value fills. Entire row compares all parsed fields. Selected columns checks a combination such as Store and Date. Matching preserves case, whitespace, leading zeros and literal missing markers. A match keeps the first record in file order. Review the conflict count and sample differences before choosing removal. Row numbers start at 1 after the header and skip empty lines.
+
+Removal updates the session preview, profile, statistics and charts. Fill calculations use retained rows. Undo fills before undoing removal. The CSV on disk stays intact.
+
+POST /api/v1/datasets/duplicates accepts a multipart file and a JSON spec such as `{"columns":["Store","Date"]}`. An empty columns array compares entire rows. Apply that same object in the upload form field deduplicate or in the chart spec under deduplicate. Omitting deduplicate preserves every row.
+
 ## Roadmap
 
 1. Project initialization
@@ -142,7 +150,7 @@ Each chart selection resends the CSV and applied fill values to POST /api/v1/dat
 4. Dataset preview
 5. Descriptive statistics
 6. Automatic chart recommendations
-7. Interactive visualizations (current)
-8. Data cleaning
+7. Interactive visualizations
+8. Data cleaning (current)
 9. Export functionality
 10. Deployment

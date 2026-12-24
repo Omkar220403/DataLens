@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from app.services.csv_validation import csv_records, normalize_cell
+from app.services.duplicates import DuplicatePlan, retained
 from app.services.profiling import DATE, NUMBER
 
 MAX_POINTS = 2000
@@ -18,6 +19,7 @@ Interval = Literal["day", "week", "month", "quarter", "year"]
 
 
 class ChartRequest(BaseModel):
+    deduplicate: DuplicatePlan | None = None
     interval: Interval = "day"
     goal: Literal["trend", "compare", "frequency", "relationship", "distribution"]
     x: str = ""
@@ -100,6 +102,8 @@ def histogram(values: array) -> list[Point]:
 
 def chart_data(content: bytes, request: ChartRequest) -> ChartData:
     records = csv_records(content)
+    if request.deduplicate is not None:
+        records = retained(records, request.deduplicate)
     header = next(records)
     goal = request.goal
     names = ([request.y] if goal == "distribution" else

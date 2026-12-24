@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useRef, useState } from "react";
+import { Duplicates } from "@/components/duplicates";
 import { MissingValues } from "@/components/missing-values";
 import { Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,8 @@ export function CsvUpload() {
   const input = useRef<HTMLInputElement>(null);
   const [source, setSource] = useState<{ file: File; original: Dataset } | null>(null);
   const [dataset, setDataset] = useState<Dataset | null>(null);
+  const [cleaned, setCleaned] = useState<{ data: Dataset; columns: string[] } | null>(null);
+  const baseline = cleaned?.data ?? source?.original;
   const profile = dataset?.profile ?? [];
   const [overrides, setOverrides] = useState<Map<string, Role>>(new Map());
   const roles = new Map<string, Role>();
@@ -34,6 +37,7 @@ export function CsvUpload() {
 
   async function upload(file: File) {
     setOverrides(new Map());
+    setCleaned(null);
     setSource(null);
     setDataset(null);
     setMessage("");
@@ -90,7 +94,7 @@ export function CsvUpload() {
       >
         <Upload aria-hidden /> {busy ? "Profiling..." : "Upload CSV"}
       </Button>
-      <p role="status" className="mt-4 text-sm text-teal-800 wrap-anywhere empty:hidden">{message}</p>
+      <p role="status" className="mt-4 text-sm text-teal-800 wrap-anywhere empty:hidden">{cleaned ? `Current rows: ${dataset?.rows.toLocaleString()}` : message}</p>
       <p role="alert" className="mt-4 text-sm text-red-700 empty:hidden">{error}</p>
       {profile.length > 0 && (
         <div className="mt-8 border-t border-slate-200 pt-6 text-left">
@@ -138,7 +142,14 @@ export function CsvUpload() {
         </div>
       )}
       {source && dataset && (
-        <MissingValues {...source} roles={roles} applied={dataset !== source.original} onChange={setDataset} />
+        <Duplicates {...source} cleaned={!!cleaned} filled={dataset !== baseline} onChange={(data, columns) => {
+          setCleaned(columns ? { data, columns } : null);
+          setDataset(data);
+        }} />
+      )}
+      {source && baseline && dataset && (
+        <MissingValues key={JSON.stringify(cleaned?.columns)} file={source.file} original={baseline}
+          deduplicate={cleaned?.columns} roles={roles} applied={dataset !== baseline} onChange={setDataset} />
       )}
       {dataset && (
         <section className="mt-8 border-t border-slate-200 pt-6 text-left">
@@ -173,7 +184,7 @@ export function CsvUpload() {
                     {row.map((value, i) => (
                       <td key={profile[i].name} className="border-t border-l border-slate-200 p-3 align-top">
                         <div className="max-w-72 w-max whitespace-pre-wrap wrap-anywhere">
-                          {source?.original.preview[index][i] === null && value !== null && (
+                          {baseline?.preview[index][i] === null && value !== null && (
                             <span className="mr-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">Filled</span>
                           )}
                           {value ?? <span className="italic text-slate-500">null</span>}
@@ -187,7 +198,7 @@ export function CsvUpload() {
           </div>
         </section>
       )}
-      {source && dataset && <ChartSuggestions file={source.file} profile={profile} roles={roles} />}
+      {source && dataset && <ChartSuggestions deduplicate={cleaned?.columns} file={source.file} profile={profile} roles={roles} />}
       {dataset && <DescriptiveStatistics statistics={dataset.statistics} />}
     </>
   );

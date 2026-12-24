@@ -2,6 +2,7 @@ import csv
 from collections.abc import Iterator
 from io import BytesIO, TextIOWrapper
 
+from app.services.duplicates import DuplicatePlan, retained
 from app.services.imputation import NULL_MARKERS, Rule, fill_columns
 from app.services.profiling import ColumnStats, DatasetProfile
 
@@ -39,9 +40,12 @@ def csv_records(content: bytes) -> Iterator[list[str]]:
         except csv.Error as exc:
             raise ValueError(f"CSV error near line {reader.line_num}: {exc}") from exc
 
-def validate_csv(content: bytes, rules: dict[str, Rule] | None = None) -> DatasetProfile:
+def validate_csv(content: bytes, rules: dict[str, Rule] | None = None,
+                 deduplicate: DuplicatePlan | None = None) -> DatasetProfile:
     rules = rules or {}
     records = csv_records(content)
+    if deduplicate is not None:
+        records = retained(records, deduplicate)
     header = next(records)
     stats = [
         ColumnStats(name, name in rules and rules[name].method == "mode")
