@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  output: process.env.DATALENS_STATIC === "1" ? "export" : undefined,
+  cacheComponents: process.env.DATALENS_STATIC !== "1",
+  partialPrefetching: process.env.DATALENS_STATIC !== "1",
   turbopack: {
     rules: {
       "*.css": {

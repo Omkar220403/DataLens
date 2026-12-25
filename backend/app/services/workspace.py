@@ -1,6 +1,7 @@
 """Private, process-local Parquet storage. Each ID acts as a bearer capability."""
 
 import csv
+import os
 import secrets
 import shutil
 import tempfile
@@ -14,10 +15,11 @@ import duckdb
 from app.services.duplicates import DuplicatePlan
 from app.services.csv_validation import normalize_cell
 
-MAX_UPLOAD = 100 * 1024**2
-IDLE_SECONDS = 3600
+DEMO = os.getenv("DATALENS_DEMO") == "1"
+MAX_UPLOAD = (10 if DEMO else 100) * 1024**2
+IDLE_SECONDS = 900 if DEMO else 3600
 ROOT = tempfile.TemporaryDirectory(prefix="datalens-")
-slots = BoundedSemaphore(2)
+slots = BoundedSemaphore(1 if DEMO else 2)
 lock = Lock()
 sessions: dict[str, "Session"] = {}
 
@@ -97,7 +99,7 @@ class Query:
             self.check()
             with tempfile.TemporaryDirectory(dir=session.path) as scratch:
                 with duckdb.connect(config={
-                    "threads": 2, "memory_limit": "256MB", "temp_directory": scratch,
+                    "threads": 1 if DEMO else 2, "memory_limit": "128MB" if DEMO else "256MB", "temp_directory": scratch,
                     "max_temp_directory_size": "2GB", "allow_unsigned_extensions": False,
                 }) as db:
                     with self.guard:

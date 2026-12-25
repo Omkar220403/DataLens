@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: datalens
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: DATALENS_PASSWORD
+        sync: false

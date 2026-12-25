@@ -23,6 +23,9 @@ export type Dataset = {
   statistics: NumericSummary[];
 };
 
+const maxMiB = Number(process.env.NEXT_PUBLIC_UPLOAD_MIB || 100);
+const hosted = process.env.NEXT_PUBLIC_DEMO === "1";
+
 export function CsvUpload() {
   const processing = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -60,8 +63,8 @@ export function CsvUpload() {
   }
 
   async function upload(file: File) {
-    if (!/\.csv$/i.test(file.name) || file.size > 100 * 1024 * 1024) {
-      setError("Choose a .csv file up to 100 MiB.");
+    if (!/\.csv$/i.test(file.name) || file.size > maxMiB * 1024 * 1024) {
+      setError("Choose a .csv file up to " + maxMiB + " MiB.");
       return;
     }
     setBusy(true);
@@ -112,7 +115,9 @@ export function CsvUpload() {
   return (
     <>
       <p id="requirements" className="mt-2 text-sm text-slate-500">
-        UTF-8 CSV with a header, up to 100 MiB. The API stores a temporary Parquet copy for one hour of inactivity.
+        UTF-8 CSV with a header, up to {maxMiB} MiB. {hosted
+          ? "Demo server. Use sample data only. Uploads expire on restart or after 15 minutes of inactivity."
+          : "The API stores a temporary Parquet copy for one hour of inactivity."}
       </p>
       <input
         hidden

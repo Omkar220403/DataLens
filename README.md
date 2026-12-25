@@ -201,3 +201,25 @@ Date bounds are inclusive. Missing measurements are excluded from totals and ave
 10. Interactive dashboard
 11. Large CSV support (current)
 12. Deployment
+
+## Free private demo on Render
+
+The repository includes a Render Blueprint with one Free Docker web service. Next.js exports static files during the image build. FastAPI serves them and the API from the same origin. Only the Python worker runs at request time.
+
+1. Push the deployment files and app changes to your GitHub branch. Sign in to Render and choose New > Blueprint. Connect the DataLens repository and select that branch with render.yaml at the root.
+2. Set DATALENS_PASSWORD to a long, unique, random ASCII password in the Blueprint prompt. Keep it in Render secrets. Confirm the plan says Free, with one instance and no paid extras. Leave payment information unset for a zero-spend demo.
+3. Apply the Blueprint. Open the HTTPS onrender.com URL shown for the web service and sign in as datalens with that password. The health check at /api/v1/health stays available for Render.
+4. Test a small sample, change a filter, export and remove the dataset. Review deploy logs if the health check fails. Use Manual Deploy for updates.
+
+Use synthetic or public samples only. Anyone who knows the shared password can access the app. Each dataset ID still acts as an access key. Keep the server single-process. Do not share the login in the repository or screenshots.
+
+The free demo limits uploads to 10 MiB, runs one heavy query at a time, and gives DuckDB one thread and a 128 MB memory setting. Actual memory use depends on the file. It expires sessions after 15 idle minutes. Render can spin down after 15 idle minutes. Restarts and redeployments clear all sessions. Use the regular local setup above for files up to 100 MiB.
+
+To test the image locally from the repository root with Docker installed, set DATALENS_PASSWORD in the terminal environment and run the following commands.
+
+~~~powershell
+docker build -t datalens-demo .
+docker run --rm -p 127.0.0.1:10000:10000 -e DATALENS_PASSWORD datalens-demo
+~~~
+
+Visit http://127.0.0.1:10000 for this local check. Use HTTPS on the hosted URL. See [Render free service limits](https://render.com/docs/free) and [Blueprint reference](https://render.com/docs/blueprint-spec).

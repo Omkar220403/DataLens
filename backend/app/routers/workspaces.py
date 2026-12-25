@@ -79,7 +79,7 @@ async def import_csv(request: Request):
         if not length.isdecimal() or len(length) > 20:
             raise HTTPException(400, "Invalid Content-Length.")
         if int(length) > MAX_UPLOAD:
-            raise HTTPException(413, "Choose a CSV up to 100 MiB.")
+            raise HTTPException(413, f"Choose a CSV up to {MAX_UPLOAD // 1024**2} MiB.")
     dataset = Session()
     try:
         size = 0
@@ -87,7 +87,7 @@ async def import_csv(request: Request):
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > MAX_UPLOAD:
-                    raise HTTPException(413, "Choose a CSV up to 100 MiB.")
+                    raise HTTPException(413, f"Choose a CSV up to {MAX_UPLOAD // 1024**2} MiB.")
                 if b"\x00" in chunk:
                     raise HTTPException(422, "Choose a CSV without null bytes.")
                 await run_in_threadpool(stream.write, chunk)
