@@ -10,14 +10,14 @@ type Review = {
 };
 
 type Props = {
-  file: File;
+  datasetId: string;
   original: Dataset;
   cleaned: boolean;
   filled: boolean;
   onChange: (result: Dataset, columns: string[] | null) => void;
 };
 
-export function Duplicates({ file, original, cleaned, filled, onChange }: Props) {
+export function Duplicates({ datasetId, original, cleaned, filled, onChange }: Props) {
   const [keys, setKeys] = useState<string[]>([]);
   const [review, setReview] = useState<Review | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,12 +33,12 @@ export function Duplicates({ file, original, cleaned, filled, onChange }: Props)
     setBusy(true);
     setError("");
     const body = new FormData();
-    body.append("file", file);
+    body.append("dataset_id", datasetId);
     body.append(apply ? "deduplicate" : "spec", JSON.stringify({ columns: keys }));
     try {
       const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/datasets/${apply ? "upload" : "duplicates"}`,
-        { method: "POST", body, signal: AbortSignal.timeout(30000) },
+        `${process.env.NEXT_PUBLIC_API_URL}/datasets/query/${apply ? "upload" : "duplicates"}`,
+        { method: "POST", body, signal: AbortSignal.timeout(180000) },
       );
       const result = await response.json();
       if (!response.ok) {

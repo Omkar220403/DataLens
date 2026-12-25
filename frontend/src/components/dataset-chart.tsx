@@ -1,4 +1,6 @@
-﻿import { useEffect, useState } from "react";
+﻿import { Button } from "@/components/ui/button";
+import { downloadChart } from "@/lib/download-chart";
+import { useEffect, useRef, useState } from "react";
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer,
   Scatter, ScatterChart, Tooltip, XAxis, YAxis,
@@ -12,7 +14,7 @@ type ChartData = {
 };
 
 type Props = {
-  file: File;
+  datasetId: string;
   spec: string;
   goal: string;
   horizontal: string;
@@ -28,7 +30,10 @@ function tick(value: string | number) {
   return value.length > 15 ? value.slice(0, 14) + "…" : value;
 }
 
-export function DatasetChart({ file, spec, goal, horizontal, vertical, title }: Props) {
+export function DatasetChart({ datasetId, spec, goal, horizontal, vertical, title }: Props) {
+  const figure = useRef<HTMLElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [data, setData] = useState<ChartData | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -37,12 +42,12 @@ export function DatasetChart({ file, spec, goal, horizontal, vertical, title }: 
     const controller = new AbortController();
     async function load() {
       const body = new FormData();
-      body.append("file", file);
+      body.append("dataset_id", datasetId);
       body.append("spec", spec);
       try {
         const response = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/datasets/chart`,
-          { method: "POST", body, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]) },
+          `${process.env.NEXT_PUBLIC_API_URL}/datasets/query/chart`,
+          { method: "POST", body, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(180000)]) },
         );
         const result = await response.json();
         if (controller.signal.aborted) return;
@@ -57,7 +62,7 @@ export function DatasetChart({ file, spec, goal, horizontal, vertical, title }: 
       clearTimeout(timer);
       controller.abort();
     };
-  }, [file, spec, attempt]);
+  }, [datasetId, spec, attempt]);
 
   if (error) return (
     <p role="alert" className="mt-4 text-sm text-red-700">
@@ -85,8 +90,23 @@ export function DatasetChart({ file, spec, goal, horizontal, vertical, title }: 
   );
 
   return (
-    <figure className="mt-4 min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-5">
-      <figcaption className="mb-4 text-sm font-medium text-slate-700 wrap-anywhere">{title}</figcaption>
+    <figure ref={figure} className="mt-4 min-w-0 rounded-xl border border-slate-200 bg-white p-3 sm:p-5">
+      <figcaption className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm font-medium text-slate-700 wrap-anywhere">
+        {title}
+        <Button variant="outline" disabled={saving} onClick={async () => {
+          if (!figure.current) return;
+          setSaving(true);
+          setSaveError("");
+          try {
+            await downloadChart(figure.current, title, horizontal);
+          } catch {
+            setSaveError("Could not save the chart. Wait for it to render and try again.");
+          } finally {
+            setSaving(false);
+          }
+        }}>{saving ? "Saving..." : "Download PNG"}</Button>
+      </figcaption>
+      <p role="alert" className="text-sm text-red-700 empty:hidden">{saveError}</p>
       <div className="h-80 w-full text-xs text-slate-600">
         <ResponsiveContainer width="100%" height="100%">
           {scatter ? (

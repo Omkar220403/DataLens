@@ -1,4 +1,7 @@
-﻿export type NumericSummary = {
+﻿import { Button } from "@/components/ui/button";
+import { download, statisticsCsv } from "@/lib/download";
+
+export type NumericSummary = {
   name: string;
   count: number;
   mean: number;
@@ -37,7 +40,18 @@ function format(value: number | null) {
 export function DescriptiveStatistics({ statistics }: { statistics: NumericSummary[] }) {
   return (
     <section className="mt-8 border-t border-slate-200 pt-6 text-left">
-      <h3 id="stats-title" className="text-lg font-semibold">Descriptive statistics</h3>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 id="stats-title" className="text-lg font-semibold">Descriptive statistics</h3>
+        {statistics.length > 0 && (
+          <Button variant="outline" onClick={() => {
+            const csv = statisticsCsv([
+              ["Column", ...metrics.map(([, label]) => label)],
+              ...statistics.map((column) => [column.name, ...metrics.map(([key]) => column[key])]),
+            ]);
+            download(csv, "datalens-statistics.csv");
+          }}>Download statistics CSV</Button>
+        )}
+      </div>
       {statistics.length === 0 ? (
         <p className="mt-1 text-sm text-slate-600">No numeric columns available to summarize.</p>
       ) : (

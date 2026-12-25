@@ -9,8 +9,6 @@ from app.services.profiling import ColumnStats, DatasetProfile
 MAX_BYTES = 10 * 1024 * 1024
 PREVIEW_ROWS = 10
 
-
-
 def normalize_cell(value: str) -> str | None:
     return None if value.strip().casefold() in NULL_MARKERS else value
 

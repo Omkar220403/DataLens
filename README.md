@@ -2,20 +2,20 @@
 
 **Upload. Explore. Understand.**
 
-DataLens aims to make exploratory data analysis accessible without programming. The first milestone provides a responsive homepage, a live API connection check, and an automated backend test. Upload a CSV to validate it and see its row and column counts.
+DataLens is a local CSV analytics app. Upload once, browse the linked dashboard, profile the data, review changes and export the results.
 
 ## Objectives
 
 - Help people explore CSV structure and identify quality issues.
 - Explain distributions and patterns through statistics and interactive charts.
-- Support data cleaning and export as later milestones.
+- Review, apply and undo cleaning operations, then export the working data.
 
 ## Technology and structure
 
 The two applications run independently so backend tests and frontend builds can run without the other server.
 
-- Next.js App Router, React and TypeScript handle rendering and types. Tailwind CSS, shadcn/ui and Lucide React provide styling, components and icons. Recharts is installed for future charts.
-- Uvicorn serves FastAPI. Pydantic supports validation. Pandas, NumPy and python-multipart are installed for later dataset processing and uploads. Pytest and httpx2 support FastAPI TestClient.
+- Next.js App Router, React and TypeScript handle rendering and types. Tailwind CSS, shadcn/ui and Lucide React provide styling, components and icons. Recharts renders the interactive charts.
+- FastAPI handles requests. DuckDB converts CSVs to text-preserving Parquet and computes profiles, statistics and aggregations in the backend. Pytest and FastAPI TestClient cover both session and compatibility APIs.
 
 ```text
 DataLens/
@@ -92,9 +92,39 @@ npm.cmd run typecheck
 npm.cmd run build
 ```
 
-## CSV validation
+## Upload once and query locally
 
-Select Upload CSV on the homepage or send a multipart POST to /api/v1/datasets/upload with the field named file. The API accepts UTF-8 .csv files up to 10 MiB with unique, nonblank column names and at least one data record. Use commas as separators. Empty lines are skipped and each record must match the header width. The API accepts up to 2,000 columns to bound the size of the profile. It returns rows, columns and a profile array in header order, then discards the file.
+Install the pinned DuckDB dependency with the backend requirements and restart FastAPI. Run a single API worker. Select **Upload CSV** for a comma-separated UTF-8 file up to **100 MiB** (104,857,600 bytes). Use a unique nonblank header, at least one record, at most 2,000 columns and records up to 2 MiB. All fields enter Parquet as strings to retain leading zeros and decimal spelling. The CSV reader can interpret quoted values and newlines. The temporary input is removed after conversion.
+
+The first 10 records appear after conversion. Full-column profiling follows in a second request. Use Previous and Next to browse the rest. The browser holds an opaque dataset ID in component state and sends only settings and this ID for subsequent work. Edits are query settings and can be undone. Dashboard and chart components abort superseded requests. The server monitors disconnects, interrupts active DuckDB work and checks for cancellation between batches. Select Cancel to stop an upload or profiling request. If a DuckDB query takes too long, choose a shorter time range or a less detailed grouping.
+
+**Storage and privacy.** Keep this development API on localhost. A random ID grants access to its dataset. Treat it like a password. Temporary Parquet data, scratch files and pending downloads use the operating system temporary directory. Choose **Remove dataset** to release a session. Replacement uploads remove the previous dataset. Idle sessions expire after an hour with a one-minute sweep, and busy requests hold their dataset until work finishes. A server restart invalidates IDs. A browser refresh loses the reference. An abnormal process exit may leave temporary files. Use one local API process. Multiple workers or public deployment require a shared dataset registry and authenticated access.
+
+**Resource limits.** Two heavy jobs run at once in worker threads. Each connection uses two DuckDB threads, a 256 MB DuckDB memory budget and up to 2 GB of scratch disk. Total process memory can exceed that budget. Leave room for the CSV, Parquet, spill files and downloads. Wide files, columns with many distinct long strings and concurrent operations may require more memory or time. The browser allows five minutes for import and initial profiling and three minutes for chart requests.
+
+### Session API
+
+Start with POST /api/v1/datasets/import with the raw CSV as the request body and Content-Type text/csv. The 201 response contains dataset_id, header, rows and preview. For subsequent POST requests under /api/v1/datasets/query/, use a form field dataset_id and the following settings.
+
+| Action | Settings | Result |
+| --- | --- | --- |
+| upload | Optional rules and deduplicate as JSON form fields | Profile, statistics and first page |
+| page | JSON spec with offset, limit (1 to 100) and optional deduplicate | Original cells from the retained rows. The preview overlays applied fills locally. |
+| dashboard, chart | JSON spec with column names, filters, fills and deduplicate | Aggregations or limited points |
+| duplicates | JSON spec with columns | Counts and examples |
+| export | JSON spec with fills, deduplicate and protect | CSV attachment |
+
+DELETE /api/v1/datasets/session/{token} removes a dataset. An expired or unknown ID returns HTTP 410. Legacy multipart endpoints remain available for clients using files up to 10 MiB. The web application uses the session API.
+
+### Reproduce the large file benchmark
+
+Run in the backend directory with the dependencies installed.
+
+```powershell
+.\.venv\Scripts\python.exe benchmark_large.py
+```
+
+This generates a 100 MiB synthetic CSV with repeated sales records, uses a loopback HTTP server for streaming import and download, and checks profiling, pagination, filtering, charts, duplicate review, fills, undo and removal. The other requests use the in-process test client. It prints operation times and process peak working set. The CSV is synthetic and results vary by machine and data distribution.
 
 ## Column profiling
 
@@ -104,17 +134,17 @@ Inference checks all populated values for true/false, integers, decimal or scien
 
 ## Dataset preview
 
-The upload response includes a `preview` array with the first 10 data records or all records for smaller files. Each row contains strings in profile order. The read-only table below the profile preserves leading zeros, decimal formatting and embedded line breaks. Missing cells return JSON null and appear as italic null. Row numbers count data records from 1. Validation and profiling cover the entire CSV.
+The profile response includes a `preview` array with the first 10 data records or all records for smaller files. Each row contains strings in profile order. The read-only table below the profile preserves leading zeros, decimal formatting and embedded line breaks. Missing cells return JSON null and appear as italic null. Row numbers count data records from 1. Validation and profiling cover the entire CSV.
 
 ## Descriptive statistics
 
-The upload response includes a `statistics` array for Integer and Number columns in header order. Each entry contains name, count, mean, median, minimum, maximum, range (maximum minus minimum) and std_dev (sample standard deviation with divisor n - 1). A single observation gives a null standard deviation, displayed as a dash.
+The profile response includes a `statistics` array for Integer and Number columns in header order. Each entry contains name, count, mean, median, minimum, maximum, range (maximum minus minimum) and std_dev (sample standard deviation with divisor n - 1). A single observation gives a null standard deviation, displayed as a dash.
 
 Calculations include repeated values across the whole file and skip missing cells. Numeric identifiers and flags are included. Calculations use double precision, so very large integers may lose precision. Columns with nonfinite numeric conversions or an overflowing range are omitted. Hover over a rounded result to see the returned value.
 
 ## Handle missing values
 
-After uploading a CSV with missing cells, choose a method for each affected column. Keep missing is the default. Review changes resends the original CSV and shows the fill values and counts. Apply changes updates the profile, preview and statistics. Undo changes restores the original results. The browser holds the file until another upload or page reload. Edits last for this session and leave the source CSV intact.
+After uploading a CSV with missing cells, choose a method for each affected column. Keep missing is the default. Review changes sends the dataset ID and fill rules and shows the fill values and counts. Apply changes updates the profile, preview and statistics. Undo changes restores the original results. The browser keeps the ID in the current tab. Edits last for this session and leave the source CSV intact.
 
 Mean and median use all observed numeric values in the column. Most frequent counts trimmed strings and resolves ties by first occurrence. Custom values must match the column type. Entirely empty columns accept custom values only. DataLens treats columns containing only numeric zeros or ones as flags, even if just one of those values appears. Both the UI and API restrict flag fills to 0 or 1.
 
@@ -132,7 +162,7 @@ Empty columns start as Ignore. Select Binary flag to allow only 0 or 1 as custom
 
 Choose an exploration goal and columns in Interactive charts. Hover over marks for values. For Change over time, select Day (default), Week, Month, Quarter or Year. Weekly labels show the Monday starting each week. Calendar quarters start in January, April, July and October. Sum and Average use all eligible rows per period. Periods without observations are skipped. For ambiguous dates like 03/04/2020, the parser prefers day first when both interpretations fit the column. Compare groups uses sums or averages. Group sizes counts rows. Distribution uses equal-width intervals with the maximum included in the last bin. Relationship plots paired numeric values.
 
-Each chart selection resends the CSV and applied fill values to POST /api/v1/datasets/chart. Use multipart fields file and spec, with spec containing JSON such as `{"goal":"trend","x":"Date","y":"Weekly_Sales","total":true}`. The API processes the entire file and skips rows missing a selected value. Above 30 groups it displays the highest 10. Scatter plots sample up to 2,000 pairs and trends support up to 2,000 periods after grouping. Set the optional trend field `interval` to `day`, `week`, `month`, `quarter` or `year`.
+Each chart selection sends the dataset ID and applied fills to POST /api/v1/datasets/query/chart. Use form fields dataset_id and spec, with spec containing JSON such as `{"goal":"trend","x":"Date","y":"Weekly_Sales","total":true}`. The API processes the entire file and skips rows missing a selected value. Above 30 groups it displays the highest 10. Scatter plots sample up to 2,000 pairs and trends support up to 2,000 periods after grouping. Set the optional trend field `interval` to `day`, `week`, `month`, `quarter` or `year`.
 
 ## Duplicate review
 
@@ -140,7 +170,22 @@ Use Check for duplicates before applying missing-value fills. Entire row compare
 
 Removal updates the session preview, profile, statistics and charts. Fill calculations use retained rows. Undo fills before undoing removal. The CSV on disk stays intact.
 
-POST /api/v1/datasets/duplicates accepts a multipart file and a JSON spec such as `{"columns":["Store","Date"]}`. An empty columns array compares entire rows. Apply that same object in the upload form field deduplicate or in the chart spec under deduplicate. Omitting deduplicate preserves every row.
+POST /api/v1/datasets/query/duplicates accepts a dataset_id and a JSON spec such as `{"columns":["Store","Date"]}`. An empty columns array compares entire rows. Apply that same object in the upload form field deduplicate or in the chart spec under deduplicate. Omitting deduplicate preserves every row.
+
+## Export functionality
+
+- **Download CSV** under Export dataset downloads all current rows and columns as UTF-8 CSV. The browser posts the ID and cleaning settings to /api/v1/datasets/query/export. The API writes batches to a temporary file and serves the attachment using FileResponse. The service keeps the first matching record before replacing missing cells. Undo updates subsequent downloads. Unfilled missing markers retain their source spelling. The session export limit is 512 MiB.
+- Spreadsheet protection defaults to on. It adds an apostrophe before formula-like text including headers beginning with =, +, - or @ after whitespace. Signed numeric values keep their sign. Clear this option for raw values when importing into another analysis tool. Open untrusted CSVs with formula evaluation disabled.
+- **Download statistics CSV** saves the numeric summary table at full returned precision. Undefined standard deviations appear as empty cells. Formula-like column names receive an apostrophe.
+- **Download PNG** saves the visible chart at twice the display resolution with the title, axis labels, row counts and sampling or group limits. Both statistics and PNG downloads run in the browser.
+
+## Interactive dashboard
+
+Upload a CSV to see a dashboard above Column profile. DataLens chooses fields from their suggested roles, prioritizing sales or revenue, store and holiday columns. Customize dashboard changes the grouping, flag, date and aggregation. Use Row count for categorical data. Select a bar to filter the whole dashboard, select it again to clear it, or use Reset filters. Changing column roles rebuilds the dashboard with new defaults.
+
+Each selection sends the dataset ID and dashboard settings to POST /api/v1/datasets/query/dashboard. Applied duplicate removal and fills affect the results. Filters are local to the dashboard. Previews, standalone charts, descriptive statistics and exports cover the full working dataset. Dashboard settings last until the page reloads or a new upload replaces the file.
+
+Date bounds are inclusive. Missing measurements are excluded from totals and averages. Averages weight each populated row equally. Each chart skips records missing its grouping field. Trends show up to 2,000 populated periods. Bars show up to ten groups ranked by the chosen metric. Filter lists show up to 500 distinct values.
 
 ## Roadmap
 
@@ -151,6 +196,8 @@ POST /api/v1/datasets/duplicates accepts a multipart file and a JSON spec such a
 5. Descriptive statistics
 6. Automatic chart recommendations
 7. Interactive visualizations
-8. Data cleaning (current)
+8. Data cleaning
 9. Export functionality
-10. Deployment
+10. Interactive dashboard
+11. Large CSV support (current)
+12. Deployment

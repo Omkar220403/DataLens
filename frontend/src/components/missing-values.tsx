@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Dataset } from "@/components/csv-upload";
 
@@ -9,7 +9,7 @@ type Rule = { method: string; value: string; role: Role };
 type Props = {
   roles: Map<string, Role>;
   deduplicate?: string[];
-  file: File;
+  datasetId: string;
   original: Dataset;
   applied: boolean;
   onChange: (result: Dataset) => void;
@@ -17,7 +17,7 @@ type Props = {
 
 const control = "min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-teal-700";
 
-export function MissingValues({ deduplicate, roles, file, original, applied, onChange }: Props) {
+export function MissingValues({ deduplicate, roles, datasetId, original, applied, onChange }: Props) {
   const [rules, setRules] = useState<Map<string, Rule>>(new Map());
   const [reviewed, setCandidate] = useState<{ data: Dataset; plan: string } | null>(null);
   const activeRules = [...rules].filter(([name, rule]) => roles.get(name) === rule.role);
@@ -41,13 +41,13 @@ export function MissingValues({ deduplicate, roles, file, original, applied, onC
     setBusy(true);
     setError("");
     const body = new FormData();
-    body.append("file", file);
+    body.append("dataset_id", datasetId);
     if (deduplicate) body.append("deduplicate", JSON.stringify({ columns: deduplicate }));
     body.append("rules", plan);
     try {
       const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/datasets/upload`,
-        { method: "POST", body, signal: AbortSignal.timeout(30000) },
+        `${process.env.NEXT_PUBLIC_API_URL}/datasets/query/upload`,
+        { method: "POST", body, signal: AbortSignal.timeout(180000) },
       );
       const result = await response.json();
       if (!response.ok) {
@@ -79,7 +79,7 @@ export function MissingValues({ deduplicate, roles, file, original, applied, onC
       ) : (
         <>
           <p className="mt-1 text-sm text-slate-600">
-            Choose a method per column. Change ignored columns to a category or binary flag above to fill them. Review resends the original CSV to the API. Applying updates this session only.
+            Choose a method per column. Change ignored columns to a category or binary flag above to fill them. Review uses the stored dataset. Applying updates this session only.
           </p>
           <fieldset disabled={busy} className="mt-4 max-h-96 overflow-auto rounded-lg border border-slate-200">
             {columns.map((column) => {

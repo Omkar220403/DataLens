@@ -17,10 +17,17 @@ class Rule(BaseModel):
 
 
 def replacement(column: ColumnStats, rule: Rule) -> str:
-    kind = infer_type(column.values)
-    flag = is_flag(column.values)
+    return choose_fill(
+        rule, infer_type(column.values), is_flag(column.values), column.statistics(),
+        column.frequencies.most_common(1)[0][0] if column.frequencies else None,
+        column.values,
+    )
+
+
+def choose_fill(rule: Rule, kind: str, flag: bool, summary, mode: str | None,
+                date_values: set[str]) -> str:
     if rule.role == "flag":
-        if column.values and not flag:
+        if kind != "Empty" and not flag:
             raise ValueError("A flag can contain only 0 or 1.")
         flag = True
     if rule.role == "ignore":
@@ -30,14 +37,13 @@ def replacement(column: ColumnStats, rule: Rule) -> str:
             raise ValueError("Use 0 or 1 for a binary flag.")
         if rule.role not in {None, "measure"}:
             raise ValueError("Mean and median require a measurement.")
-        summary = column.statistics()
         if summary is None:
             raise ValueError("Choose a numeric column with available statistics.")
         return str(summary.mean if rule.method == "mean" else summary.median)
     if rule.method == "mode":
-        if column.frequencies is None or not column.frequencies:
+        if mode is None:
             raise ValueError("No populated values to count.")
-        value = column.frequencies.most_common(1)[0][0]
+        value = mode
         return str(int(Decimal(value))) if flag else value
 
     value = rule.value.strip()
@@ -48,7 +54,7 @@ def replacement(column: ColumnStats, rule: Rule) -> str:
     if kind in {"Integer", "Number"}:
         if not NUMBER.fullmatch(value) or not isfinite(float(value)):
             raise ValueError("Enter a finite number.")
-    if kind in {"Boolean", "Date"} and infer_type(column.values | {value}) != kind:
+    if kind in {"Boolean", "Date"} and infer_type(date_values | {value}) != kind:
         raise ValueError(f"Enter a compatible {kind} value.")
     return value
 

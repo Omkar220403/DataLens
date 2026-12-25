@@ -58,7 +58,7 @@ def period_label(day: date, interval: Interval) -> str:
     return day.isoformat()
 
 
-def time_groups(groups: dict[str, array], interval: Interval) -> dict[str, array]:
+def parse_dates(values: set[str]) -> dict[str, date]:
     # Use one date order for the entire column, preferring day-first for ties.
     for day, month in [(1, 2), (2, 1)]:
         def parse(value: str) -> date:
@@ -67,13 +67,18 @@ def time_groups(groups: dict[str, array], interval: Interval) -> dict[str, array
                 return date(int(match[3]), int(match[month]), int(match[day]))
             return date.fromisoformat(value)
         try:
-            dates = {key: parse(key) for key in groups}
+            dates = {key: parse(key) for key in values}
         except ValueError:
             continue
         break
     else:
         raise ValueError("Choose a consistent date column.")
 
+    return dates
+
+
+def time_groups(groups: dict[str, array], interval: Interval) -> dict[str, array]:
+    dates = parse_dates(set(groups))
     if interval == "day":
         return {key: groups[key] for key in sorted(groups, key=dates.get)}
     periods: dict[str, array] = defaultdict(lambda: array("d"))

@@ -7,9 +7,9 @@ type Period = keyof typeof periods;
 
 const control = "mt-1 block w-full min-w-0 rounded-md border border-slate-300 bg-white p-2 text-sm font-normal focus-visible:outline-teal-700";
 
-type Props = { deduplicate?: string[]; file: File; profile: ColumnProfile[]; roles: Map<string, Role> };
+type Props = { deduplicate?: string[]; datasetId: string; profile: ColumnProfile[]; roles: Map<string, Role> };
 
-export function ChartSuggestions({ deduplicate, file, profile, roles }: Props) {
+export function ChartSuggestions({ deduplicate, datasetId, profile, roles }: Props) {
   const [goal, setGoal] = useState("");
   const [measure, setMeasure] = useState("");
   const [group, setGroup] = useState("");
@@ -110,7 +110,7 @@ export function ChartSuggestions({ deduplicate, file, profile, roles }: Props) {
               ? `${total ? "Sum" : "Average"} all available rows in each ${period}.${period === "week" ? " Weeks start on Monday and are labeled by their start date." : ""}`
               : suggestion.reason}</p>
           </div>
-          <DatasetChart key={spec} file={file} spec={spec} goal={active}
+          <DatasetChart key={spec} datasetId={datasetId} spec={spec} goal={active}
             horizontal={axis} vertical={vertical} title={title} />
         </>
       )}

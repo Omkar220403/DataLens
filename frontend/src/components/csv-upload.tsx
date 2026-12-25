@@ -1,6 +1,10 @@
-﻿"use client";
+"use client";
 
 import { useRef, useState } from "react";
+import { importCsv, removeDataset, requestData, type Imported } from "@/lib/datasets";
+import { DatasetPreview } from "@/components/dataset-preview";
+import { Dashboard } from "@/components/dashboard";
+import { CsvExport } from "@/components/csv-export";
 import { Duplicates } from "@/components/duplicates";
 import { MissingValues } from "@/components/missing-values";
 import { Upload } from "lucide-react";
@@ -20,8 +24,9 @@ export type Dataset = {
 };
 
 export function CsvUpload() {
+  const processing = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [source, setSource] = useState<{ file: File; original: Dataset } | null>(null);
+  const [source, setSource] = useState<{ datasetId: string; original: Dataset } | null>(null);
   const [dataset, setDataset] = useState<Dataset | null>(null);
   const [cleaned, setCleaned] = useState<{ data: Dataset; columns: string[] } | null>(null);
   const baseline = cleaned?.data ?? source?.original;
@@ -35,37 +40,71 @@ export function CsvUpload() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  const [early, setEarly] = useState<Imported | null>(null);
+
+  async function remove() {
+    if (!source) return;
+    try {
+      setBusy(true);
+      await removeDataset(source.datasetId);
+      setSource(null);
+      setDataset(null);
+      setCleaned(null);
+      setMessage("Dataset removed.");
+      setError("");
+    } catch {
+      setError("Could not remove this dataset. Check your API connection.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function upload(file: File) {
+    if (!/\.csv$/i.test(file.name) || file.size > 100 * 1024 * 1024) {
+      setError("Choose a .csv file up to 100 MiB.");
+      return;
+    }
+    setBusy(true);
+    if (source) {
+      try {
+        await removeDataset(source.datasetId);
+      } catch {
+        setError("Could not remove the previous dataset. Check your connection and try again.");
+        setBusy(false);
+        return;
+      }
+    }
     setOverrides(new Map());
     setCleaned(null);
     setSource(null);
     setDataset(null);
-    setMessage("");
     setError("");
-    if (!/\.csv$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
-      setError("Choose a .csv file up to 10 MiB.");
-      return;
-    }
-
-    setBusy(true);
-    const body = new FormData();
-    body.append("file", file);
+    const controller = new AbortController();
+    processing.current = controller;
+    setMessage("Uploading and converting to Parquet...");
+    let id = "";
     try {
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/datasets/upload`,
-        { method: "POST", body, signal: AbortSignal.timeout(30000) },
-      );
-      const result = await response.json();
-      if (!response.ok) {
-        setError(typeof result.detail === "string" ? result.detail : "Check your CSV and try again.");
-        return;
-      }
-      setSource({ file, original: result });
+      const imported = await importCsv(file, controller.signal);
+      id = imported.dataset_id;
+      setEarly(imported);
+      setMessage(`${file.name} - ${imported.rows.toLocaleString()} rows - Calculating column statistics...`);
+      const request = new FormData();
+      request.append("dataset_id", id);
+      const result: Dataset = await requestData("query/upload", request, AbortSignal.any([controller.signal, AbortSignal.timeout(300000)]));
+      setSource({ datasetId: id, original: result });
       setDataset(result);
       setMessage(`${file.name} passed validation. Rows: ${result.rows}. Columns: ${result.columns}.`);
-    } catch {
-      setError("Upload failed. Check the API connection and try again.");
+    } catch (reason) {
+      if (id) void removeDataset(id).catch(() => undefined);
+      if (controller.signal.aborted) {
+        setMessage("Processing cancelled.");
+      } else {
+        setMessage("");
+        setError(reason instanceof Error ? reason.message : "Could not process your CSV.");
+      }
     } finally {
+      processing.current = null;
+      setEarly(null);
       setBusy(false);
     }
   }
@@ -73,7 +112,7 @@ export function CsvUpload() {
   return (
     <>
       <p id="requirements" className="mt-2 text-sm text-slate-500">
-        UTF-8 CSV with a header row, up to 10 MiB. The server discards each file after processing. Your tab keeps it for edits.
+        UTF-8 CSV with a header, up to 100 MiB. The API stores a temporary Parquet copy for one hour of inactivity.
       </p>
       <input
         hidden
@@ -92,10 +131,28 @@ export function CsvUpload() {
         aria-describedby="requirements"
         className="mt-6 h-11 bg-teal-700 px-6 text-white hover:bg-teal-800"
       >
-        <Upload aria-hidden /> {busy ? "Profiling..." : "Upload CSV"}
+        <Upload aria-hidden /> {busy ? "Processing..." : "Upload CSV"}
       </Button>
+      {busy && !source && (
+        <Button variant="outline" className="mt-6 ml-2 h-11" onClick={() => processing.current?.abort()}>Cancel</Button>
+      )}
+      {source && <Button variant="outline" className="mt-6 ml-2 h-11" disabled={busy} onClick={remove}>Remove dataset</Button>}
+      {early && (
+        <div className="mt-4 max-h-64 overflow-auto text-left text-sm">
+          <table aria-label="Initial preview" className="w-full">
+            <thead><tr>{early.header.map((name) => <th className="bg-teal-50 p-2" key={name}>{name}</th>)}</tr></thead>
+            <tbody>{early.preview.map((row, i) => <tr key={i}>
+              {row.map((v, j) => <td key={j} className="max-w-60 truncate border-b p-2">{v ?? "null"}</td>)}
+            </tr>)}</tbody>
+          </table>
+        </div>
+      )}
       <p role="status" className="mt-4 text-sm text-teal-800 wrap-anywhere empty:hidden">{cleaned ? `Current rows: ${dataset?.rows.toLocaleString()}` : message}</p>
       <p role="alert" className="mt-4 text-sm text-red-700 empty:hidden">{error}</p>
+      {source && dataset && (
+        <Dashboard key={JSON.stringify([...roles])} datasetId={source.datasetId} dataset={dataset}
+          columns={cleaned?.columns} roles={roles} />
+      )}
       {profile.length > 0 && (
         <div className="mt-8 border-t border-slate-200 pt-6 text-left">
           <h3 className="text-lg font-semibold">Column profile</h3>
@@ -148,57 +205,16 @@ export function CsvUpload() {
         }} />
       )}
       {source && baseline && dataset && (
-        <MissingValues key={JSON.stringify(cleaned?.columns)} file={source.file} original={baseline}
+        <MissingValues key={JSON.stringify(cleaned?.columns)} datasetId={source.datasetId} original={baseline}
           deduplicate={cleaned?.columns} roles={roles} applied={dataset !== baseline} onChange={setDataset} />
       )}
-      {dataset && (
-        <section className="mt-8 border-t border-slate-200 pt-6 text-left">
-          <h3 id="preview-title" className="text-lg font-semibold">Dataset preview</h3>
-          <p className="mt-1 text-sm text-slate-600">
-            Showing {dataset.preview.length} of {dataset.rows.toLocaleString()} rows
-          </p>
-          <div
-            tabIndex={0}
-            role="region"
-            aria-labelledby="preview-title"
-            className="mt-4 max-h-[32rem] overflow-auto rounded-lg border border-slate-200 focus-visible:outline-teal-700"
-          >
-            <table aria-labelledby="preview-title" className="w-full border-separate border-spacing-0 text-sm tabular-nums">
-              <thead className="sticky top-0 z-10 bg-teal-50 text-teal-950">
-                <tr>
-                  <th scope="col" className="sticky left-0 bg-teal-50 p-3 text-right">#</th>
-                  {profile.map((column) => (
-                    <th key={column.name} scope="col" className="border-l border-teal-100 p-3">
-                      <div className="max-w-72 wrap-anywhere">{column.name}</div>
-                      <span className="text-xs font-normal text-teal-700">{column.type}</span>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {dataset.preview.map((row, index) => (
-                  <tr key={index} className="hover:bg-teal-50/50">
-                    <th scope="row" className="sticky left-0 border-t border-slate-200 bg-slate-50 p-3 text-right font-normal text-slate-500">
-                      {index + 1}
-                    </th>
-                    {row.map((value, i) => (
-                      <td key={profile[i].name} className="border-t border-l border-slate-200 p-3 align-top">
-                        <div className="max-w-72 w-max whitespace-pre-wrap wrap-anywhere">
-                          {baseline?.preview[index][i] === null && value !== null && (
-                            <span className="mr-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-900">Filled</span>
-                          )}
-                          {value ?? <span className="italic text-slate-500">null</span>}
-                        </div>
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+      {source && dataset && baseline && (
+        <DatasetPreview key={JSON.stringify(cleaned?.columns)} datasetId={source.datasetId}
+          dataset={dataset} baseline={baseline} columns={cleaned?.columns} />
       )}
-      {source && dataset && <ChartSuggestions deduplicate={cleaned?.columns} file={source.file} profile={profile} roles={roles} />}
+      {source && dataset && <CsvExport key={JSON.stringify([cleaned?.columns, profile.map((c) => c.filled_with)])}
+        datasetId={source.datasetId} dataset={dataset} columns={cleaned?.columns} />}
+      {source && dataset && <ChartSuggestions deduplicate={cleaned?.columns} datasetId={source.datasetId} profile={profile} roles={roles} />}
       {dataset && <DescriptiveStatistics statistics={dataset.statistics} />}
     </>
   );
