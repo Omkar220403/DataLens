@@ -215,6 +215,15 @@ Use synthetic or public samples only. Anyone who knows the shared password can a
 
 The free demo limits uploads to 10 MiB, runs one heavy query at a time, and gives DuckDB one thread and a 128 MB memory setting. Actual memory use depends on the file. It expires sessions after 15 idle minutes. Render can spin down after 15 idle minutes. Restarts and redeployments clear all sessions. Use the regular local setup above for files up to 100 MiB.
 
+### Hosted demo safeguards
+
+Use one worker, a strong unique DATALENS_PASSWORD and HTTPS on Render. The hosted entry point registers only the dataset session API, static site and health check. Authentication covers all resources except the health check. Browser requests that change state must come from the same origin. Interactive API docs and legacy multipart uploads are disabled in this entry point. Local development uses app.main and keeps the local 100 MiB workflow.
+
+- Five failed credential submissions per client address in a rolling minute block further sign-ins from that address until the oldest failure expires. The shared limit is 30 failures per minute. The initial browser password prompt does not consume a failed attempt.
+- Uploads allow three attempts per address and ten overall per minute. Other write requests allow 90 per address and 180 overall per minute. Four operations can be in flight at once, including at most one import and one export. Rate limits return HTTP 429 with Retry-After. Only the Render ingress should set the final forwarded address. Global limits apply even when client addresses vary.
+- The shared store accepts up to eight active datasets and 64 MiB of retained Parquet files. If capacity is exhausted, HTTP 507 tells the user to remove a dataset or wait for expiry. Source uploads, temporary conversion files, DuckDB scratch space (128 MB per query) and downloads (64 MiB per export) use additional disk. The storage quota applies to retained datasets.
+- These limits live in memory and reset on restart. A shared password is appropriate only for a trusted demo with sample data. Keep dataset IDs private. Individual logins and per-user dataset ownership are required before accepting private data from multiple users.
+
 To test the image locally from the repository root with Docker installed, set DATALENS_PASSWORD in the terminal environment and run the following commands.
 
 ~~~powershell

@@ -17,7 +17,7 @@ from app.services.export import ExportOptions
 from app.services.imputation import Rule
 from app.services.warehouse import duplicates, profile_data, write_export
 from app.services.workspace import (
-    MAX_UPLOAD, Query, Session, acquire, expire, ingest, page, prepare,
+    MAX_UPLOAD, Query, Session, StorageFull, acquire, expire, ingest, page, prepare,
 )
 
 router = APIRouter(prefix="/datasets", tags=["Local datasets"])
@@ -50,6 +50,8 @@ async def compute(request: Request, work):
     watcher = asyncio.create_task(monitor())
     try:
         return await run_in_threadpool(work, job)
+    except StorageFull as exc:
+        raise HTTPException(507, str(exc)) from exc
     except InterruptedError as exc:
         raise HTTPException(499, "Query cancelled.") from exc
     except LookupError as exc:
@@ -80,7 +82,10 @@ async def import_csv(request: Request):
             raise HTTPException(400, "Invalid Content-Length.")
         if int(length) > MAX_UPLOAD:
             raise HTTPException(413, f"Choose a CSV up to {MAX_UPLOAD // 1024**2} MiB.")
-    dataset = Session()
+    try:
+        dataset = await run_in_threadpool(Session)
+    except StorageFull as exc:
+        raise HTTPException(507, str(exc)) from exc
     try:
         size = 0
         with (dataset.path / "input.csv").open("wb") as stream:

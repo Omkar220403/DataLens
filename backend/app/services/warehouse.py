@@ -9,7 +9,7 @@ from app.services.duplicates import DuplicatePlan, Review
 from app.services.export import ExportOptions, spreadsheet_cell
 from app.services.imputation import Rule, choose_fill
 from app.services.profiling import ColumnProfile, DatasetProfile, NUMBER
-from app.services.workspace import Query, cell, page, prepare, quote
+from app.services.workspace import MAX_EXPORT, Query, cell, page, prepare, quote
 
 ISO = "%Y-%m-%d"
 DAY_FIRST = ["%d-%m-%Y", "%d/%m/%Y"]
@@ -142,5 +142,5 @@ def write_export(db, header, options: ExportOptions, path: Path, job: Query):
             job.check()
             for row in batch:
                 write(row)
-            if stream.tell() > 512 * 1024**2:
-                raise ValueError("This export exceeds 512 MiB. Choose shorter fill values.")
+            if stream.tell() > MAX_EXPORT:
+                raise ValueError(f"This export exceeds {MAX_EXPORT // 1024**2} MiB. Choose shorter fill values.")

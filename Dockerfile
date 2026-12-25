@@ -15,4 +15,4 @@ COPY --from=web /web/out ./static
 ENV DATALENS_DEMO=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER lens
 EXPOSE 10000
-CMD ["sh", "-c", "exec python -m uvicorn app.hosted:app --host 0.0.0.0 --port ${PORT:-10000} --workers 1 --no-access-log"]
+CMD ["sh", "-c", "exec python -m uvicorn app.hosted:app --host 0.0.0.0 --port ${PORT:-10000} --workers 1 --no-access-log --no-proxy-headers"]

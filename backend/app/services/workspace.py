@@ -16,6 +16,9 @@ from app.services.duplicates import DuplicatePlan
 from app.services.csv_validation import normalize_cell
 
 DEMO = os.getenv("DATALENS_DEMO") == "1"
+MAX_SESSIONS = 8
+MAX_STORED = 64 * 1024**2
+MAX_EXPORT = (64 if DEMO else 512) * 1024**2
 MAX_UPLOAD = (10 if DEMO else 100) * 1024**2
 IDLE_SECONDS = 900 if DEMO else 3600
 ROOT = tempfile.TemporaryDirectory(prefix="datalens-")
@@ -24,15 +27,31 @@ lock = Lock()
 sessions: dict[str, "Session"] = {}
 
 
+class StorageFull(Exception):
+    """The demo cannot retain another dataset."""
+
+
+def check_space(incoming: int = 0):
+    # Caller holds the session lock. Recheck the actual Parquet size on admission.
+    used = sum(session.stored_bytes for session in sessions.values())
+    if len(sessions) >= MAX_SESSIONS or used >= MAX_STORED or incoming > MAX_STORED - used:
+        raise StorageFull("Demo storage is full. Remove a dataset or try again in 15 minutes.")
+
+
 class Session:
     def __init__(self):
         self.id = secrets.token_hex(24)
         self.path = Path(ROOT.name) / self.id
+        if DEMO:
+            expire()
+            with lock:
+                check_space()
         self.path.mkdir()
         self.last_used = monotonic()
         self.users = 0
         self.deleted = False
         self.header: list[str] = []
+        self.stored_bytes = 0
 
     @property
     def parquet(self):
@@ -100,7 +119,7 @@ class Query:
             with tempfile.TemporaryDirectory(dir=session.path) as scratch:
                 with duckdb.connect(config={
                     "threads": 1 if DEMO else 2, "memory_limit": "128MB" if DEMO else "256MB", "temp_directory": scratch,
-                    "max_temp_directory_size": "2GB", "allow_unsigned_extensions": False,
+                    "max_temp_directory_size": "128MB" if DEMO else "2GB", "allow_unsigned_extensions": False,
                 }) as db:
                     with self.guard:
                         self.db = db
@@ -141,7 +160,10 @@ def ingest(session: Session, job: Query):
             TO ? (FORMAT PARQUET, COMPRESSION SNAPPY, ROW_GROUP_SIZE 65536)
         """, [str(path), str(session.parquet)])
     path.unlink()
+    session.stored_bytes = session.parquet.stat().st_size
     with lock:
+        if DEMO:
+            check_space(session.stored_bytes)
         session.last_used = monotonic()
         sessions[session.id] = session
 
